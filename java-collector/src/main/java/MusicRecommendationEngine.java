@@ -1,3 +1,4 @@
+
 import java.io.BufferedReader;
 import java.io.FileReader;
 import java.util.ArrayList;
@@ -5,122 +6,186 @@ import java.util.List;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Locale;
 
 public class MusicRecommendationEngine {
+
     public static void main(String[] args) {
 
-    String description = "I want rock music.";
+        // User's vibe description passed from command line
+        String description = args.length > 0
+                ? args[0]
+                : "I want happy upbeat rock music";
 
-        recommendBM25(description);
+        // Optional dataset path (defaults to music_dataset.csv)
+        String datasetPath = args.length > 1
+                ? args[1]
+                : "music_dataset.csv";
+
+        recommendHybrid(description, datasetPath);
     }
 
-    // pulls songs from the csv file
+    // Load songs from CSV
     public static List<Song> loadSongs(String filename) {
+
         List<Song> songs = new ArrayList<>();
 
         try (BufferedReader reader = new BufferedReader(
                 new FileReader(filename))) {
 
-            String line = reader.readLine(); // skip csv header
+            reader.readLine(); // Skip CSV header
+
+            String line;
 
             while ((line = reader.readLine()) != null) {
-                String[] data = line.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)");
 
-                String mbid = data[0].replace("\"", "");
-                String title = data[1].replace("\"", "");
-                String artist = data[2].replace("\"", "");
-                long length = Long.parseLong(data[3]);
-                String releaseDate = data[4].replace("\"", "");
-                String category = data[5].replace("\"", "");
+                String[] data = line.split(
+                    ",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)"
+                );
+
+                if (data.length < 6) {
+                    continue;
+                }
+
+                String mbid = data[0].replace("\"", "").trim();
+                String title = data[1].replace("\"", "").trim();
+                String artist = data[2].replace("\"", "").trim();
+                long length = Long.parseLong(data[3].replace("\"", "").trim());
+                String releaseDate = data[4].replace("\"", "").trim();
+                String category = data[5].replace("\"", "").trim();
 
                 Song song = new Song(
-                        mbid, title, artist, length, releaseDate, category
+                    mbid, title, artist, length, releaseDate, category
                 );
 
                 songs.add(song);
             }
 
         } catch (Exception e) {
-            System.out.println("Error loading songs: " + e.getMessage());
+            // Send errors to stderr so they don't corrupt JSON output
+            System.err.println("Error loading songs: " + e.getMessage());
         }
 
         return songs;
     }
 
-    public static void recommend(String description) {
+    // Hybrid recommendation method with JSON output
+    public static void recommendHybrid(
+            String description, String datasetPath) {
 
-        List<Song> songs = loadSongs("music_dataset.csv");
+        List<Song> songs = loadSongs(datasetPath);
+
+        if (songs.isEmpty()) {
+            System.out.println("[]");
+            return;
+        }
 
         Map<String, Integer> moods =
                 MoodScorer.analyzeMood(description);
 
-        songs.sort(Comparator.comparingInt(
-                (Song song) -> MoodScorer.scoreSong(song, moods)
-        ).reversed());
+        Map<Song, Double> bm25Scores =
+                BM25Scorer.rank(description, songs);
 
-        System.out.println("\nYour description: " + description);
-        System.out.println("\nTop 5 recommendations:");
+        // Find maximum BM25 score for normalization
+        double maxBM25 = 0.0;
 
-        for (int i = 0; i < Math.min(5, songs.size()); i++) {
-            Song song = songs.get(i);
-
-            System.out.println(
-                    (i + 1) + ". " + song.getTitle()
-                    + " - " + song.getArtist()
-                    + " | Score: "
-                    + MoodScorer.scoreSong(song, moods)
-            );
+        for (double score : bm25Scores.values()) {
+            maxBM25 = Math.max(maxBM25, score);
         }
-    }
 
-    
-    public static void recommendBM25(String description) {
-
-        List<Song> songs = loadSongs("music_dataset.csv");
-
-        // Convert every song into a searchable document
-        List<String> documents = new ArrayList<>();
+        Map<Song, Double> finalScores = new HashMap<>();
 
         for (Song song : songs) {
-            documents.add(BM25Scorer.createDocument(song));
+
+            double bm25 = bm25Scores.getOrDefault(song, 0.0);
+
+            // Normalize BM25 to 0-1
+            double normalizedBM25 = maxBM25 > 0
+                    ? bm25 / maxBM25
+                    : 0.0;
+
+            // Mood/genre score
+            double moodScore =
+                    MoodScorer.scoreSong(song, moods, description);
+
+            // Normalize mood score approximately to 0-1
+            double normalizedMood = Math.min(moodScore / 10.0, 1.0);
+
+            // 65% BM25 + 35% mood/genre
+            double combined =
+                    (0.65 * normalizedBM25)
+                    + (0.35 * normalizedMood);
+
+            finalScores.put(song, combined);
         }
 
-        // Store song scores
-        Map<Song, Double> scores = new HashMap<>();
-
-        for (int i = 0; i < songs.size(); i++) {
-
-            double score = BM25Scorer.score(
-                    description,
-                    documents.get(i),
-                    documents
-            );
-
-            scores.put(songs.get(i), score);
-        }
-
-        // Sort songs by BM25 score
-        songs.sort((song1, song2) ->
-                Double.compare(scores.get(song2), scores.get(song1))
+        // Sort by hybrid score, highest first.
+        // Break ties by genre and title so ties don't always
+        // preserve the original dataset order (which may be rock-heavy).
+        songs.sort(
+            Comparator
+                .comparingDouble(
+                    (Song song) -> finalScores.get(song)
+                )
+                .reversed()
+                .thenComparing(
+                    song -> song.getCategory().toLowerCase()
+                )
+                .thenComparing(
+                    song -> song.getTitle().toLowerCase()
+                )
         );
 
-        System.out.println("\nYour description: " + description);
-        System.out.println("\nTop 5 BM25 recommendations:");
+        // Output JSON array containing top 5 recommendations
+        int limit = Math.min(5, songs.size());
 
-        for (int i = 0; i < Math.min(5, songs.size()); i++) {
+        System.out.println("[");
+
+        for (int i = 0; i < limit; i++) {
 
             Song song = songs.get(i);
 
-            System.out.println(
-                (i + 1) + ". " + song.getTitle()
-                + " - " + song.getArtist()
-                + " | Category: " + song.getCategory()
-                + " | BM25 Score: " + scores.get(song)
-            );
+            double bm25 = bm25Scores.getOrDefault(song, 0.0);
+            double finalScore = finalScores.get(song);
+            int moodScore = MoodScorer.scoreSong(song, moods, description);
+
+            System.out.print("  {");
+            System.out.print("\"title\":\"" + jsonEscape(song.getTitle()) + "\",");
+            System.out.print("\"artist\":\"" + jsonEscape(song.getArtist()) + "\",");
+            System.out.print("\"genre\":\"" + jsonEscape(song.getCategory()) + "\",");
+            System.out.print("\"mbid\":\"" + jsonEscape(song.getMbid()) + "\",");
+            System.out.print("\"bm25\":" + jsonNumber(bm25) + ",");
+            System.out.print("\"moodScore\":" + moodScore + ",");
+            System.out.print("\"score\":" + jsonNumber(finalScore));
+            System.out.print("}");
+
+            if (i < limit - 1) {
+                System.out.print(",");
+            }
+
+            System.out.println();
         }
+
+        System.out.println("]");
     }
 
+    // Escape characters so song text is valid JSON
+    private static String jsonEscape(String value) {
 
+        if (value == null) {
+            return "";
+        }
 
+        return value
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
+    }
 
+    // Ensure JSON numbers use decimal points, not locale commas
+    private static String jsonNumber(double value) {
+        return String.format(Locale.US, "%.6f", value);
+    }
 }

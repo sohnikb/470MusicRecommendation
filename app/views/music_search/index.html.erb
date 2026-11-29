@@ -41,12 +41,12 @@
                 </div>
 
                 <div class="song-info">
-                  <h3><%= song[:title] %></h3>
-                  <p><%= song[:artist] %></p>
+                  <h3><%= song["title"] %></h3>
+                  <p><%= song["artist"] %></p>
                 </div>
 
                 <span class="song-genre">
-                  <%= song[:genre] %>
+                  <%= song["genre"] %>
                 </span>
               </article>
             <% end %>
@@ -55,7 +55,6 @@
           <p class="empty-results">No recommendations found.</p>
         <% end %>
       </section>
-    <% else %>
     <% end %>
   </main>
 </div>

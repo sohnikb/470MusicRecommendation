@@ -1,11 +1,21 @@
 import java.util.*;
+import java.util.regex.Pattern;
 
 public class BM25Scorer {
 
     private static final double K1 = 1.5;
     private static final double B = 0.75;
 
-    // Converts text into searchable words
+    private static final Set<String> STOP_WORDS = new HashSet<>(
+        Arrays.asList(
+            "i", "want", "a", "an", "the", "to",
+            "for", "and", "or", "of", "in", "on",
+            "with", "me", "my", "some", "music",
+            "please", "would", "like", "similar",
+            "find", "give", "show", "looking", "make"
+        )
+    );
+
     private static List<String> tokenize(String text) {
         String cleaned = text.toLowerCase()
                 .replaceAll("[^a-z0-9]+", " ")
@@ -15,92 +25,118 @@ public class BM25Scorer {
             return new ArrayList<>();
         }
 
-        List<String> words = Arrays.asList(cleaned.split("\\s+"));
+        List<String> words = Arrays.asList(
+                cleaned.split("\\s+"));
 
-        List<String> filteredWords = new ArrayList<>();
+        List<String> filtered = new ArrayList<>();
 
         for (String word : words) {
             if (!STOP_WORDS.contains(word)) {
-                filteredWords.add(word);
+                filtered.add(word);
             }
         }
 
-        return filteredWords;
+        return filtered;
     }
 
-    // Creates searchable text for each song
     public static String createDocument(Song song) {
         return song.getTitle() + " "
                 + song.getArtist() + " "
                 + song.getCategory();
     }
 
-    
-    public static double score(
-            String query,
-            String document,
-            List<String> allDocuments) {
+    // BM25 ranking for a complete song collection
+    public static Map<Song, Double> rank(
+            String query, List<Song> songs) {
+
+        Map<Song, Double> scores = new HashMap<>();
+
+        if (songs.isEmpty()) {
+            return scores;
+        }
 
         List<String> queryTerms = tokenize(query);
-        List<String> documentTerms = tokenize(document);
 
-        int documentLength = documentTerms.size();
+        // Tokenize every song document once
+        List<List<String>> documents = new ArrayList<>();
 
-        // Calculate average document length
-        double totalLength = 0;
+        // Document frequency for each unique word
+        Map<String, Integer> documentFrequency =
+                new HashMap<>();
 
-        for (String doc : allDocuments) {
-            totalLength += tokenize(doc).size();
+        int totalLength = 0;
+
+        for (Song song : songs) {
+            List<String> terms = tokenize(createDocument(song));
+
+            documents.add(terms);
+            totalLength += terms.size();
+
+            Set<String> uniqueTerms = new HashSet<>(terms);
+
+            for (String term : uniqueTerms) {
+                documentFrequency.put(
+                        term,
+                        documentFrequency.getOrDefault(term, 0) + 1
+                );
+            }
         }
 
-        double averageLength = totalLength / allDocuments.size();
+        double averageLength =
+                (double) totalLength / documents.size();
 
-        double score = 0;
+        if (averageLength == 0) {
+            for (Song song : songs) {
+                scores.put(song, 0.0);
+            }
+            return scores;
+        }
 
-        for (String term : queryTerms) {
+        int totalDocuments = documents.size();
 
-            // Count occurrences in this document
-            int termFrequency = Collections.frequency(
-                    documentTerms, term);
+        // Score each song
+        for (int i = 0; i < songs.size(); i++) {
+            List<String> documentTerms = documents.get(i);
 
-            // Count documents containing this term
-            int documentFrequency = 0;
+            Map<String, Integer> termFrequency =
+                    new HashMap<>();
 
-            for (String doc : allDocuments) {
-                if (tokenize(doc).contains(term)) {
-                    documentFrequency++;
-                }
+            for (String term : documentTerms) {
+                termFrequency.put(
+                        term,
+                        termFrequency.getOrDefault(term, 0) + 1
+                );
             }
 
-            // Calculate inverse document frequency
-            double idf = Math.log(
-                    1 + (allDocuments.size() - documentFrequency + 0.5)
-                    / (documentFrequency + 0.5)
-            );
+            int documentLength = documentTerms.size();
+            double score = 0.0;
 
-            // Calculate BM25 term score
-            double numerator = termFrequency * (K1 + 1);
+            for (String term : queryTerms) {
+                int tf = termFrequency.getOrDefault(term, 0);
 
-            double denominator = termFrequency
-                    + K1 * (1 - B + B * documentLength / averageLength);
+                if (tf == 0) {
+                    continue;
+                }
 
-            if (termFrequency > 0) {
+                int df = documentFrequency.getOrDefault(term, 0);
+
+                double idf = Math.log(
+                    1.0 + (totalDocuments - df + 0.5)
+                    / (df + 0.5)
+                );
+
+                double numerator = tf * (K1 + 1);
+
+                double denominator = tf + K1 * (
+                    1 - B + B * documentLength / averageLength
+                );
+
                 score += idf * numerator / denominator;
             }
+
+            scores.put(songs.get(i), score);
         }
 
-        return score;
+        return scores;
     }
-
-    
-    private static final Set<String> STOP_WORDS = new HashSet<>(
-        Arrays.asList(
-            "i", "want", "a", "an", "the", "to",
-            "for", "and", "or", "of", "in", "on",
-            "with", "me", "my", "some", "music", "please",
-            "would", "like", "similar"
-        )
-    );
-
-
 }
