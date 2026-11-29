@@ -12,12 +12,7 @@ class MusicSearchController < ApplicationController
     return if @query.blank?
 
     # Locate Java files and dataset relative to the Rails project root
-    java_dir = Rails.root.join(
-      "java-collector",
-      "src",
-      "main",
-      "java"
-    ).to_s
+    java_dir = Rails.root.join("target", "classes").to_s
 
     dataset_path = Rails.root.join(
       "java-collector",
