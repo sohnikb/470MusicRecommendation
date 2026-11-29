@@ -22,6 +22,15 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.13.0</version>
+
+                <configuration>
+                    <includes>
+                        <include>Song.java</include>
+                        <include>MoodScorer.java</include>
+                        <include>BM25Scorer.java</include>
+                        <include>MusicRecommendationEngine.java</include>
+                    </includes>
+                </configuration>
             </plugin>
         </plugins>
     </build>
