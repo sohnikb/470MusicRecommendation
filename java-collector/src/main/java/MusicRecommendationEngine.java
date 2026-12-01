@@ -137,7 +137,7 @@ public class MusicRecommendationEngine {
         );
 
         // Output JSON array containing top 5 recommendations
-        int limit = Math.min(5, songs.size());
+        int limit = Math.min(10, songs.size());
 
         System.out.println("[");
 
