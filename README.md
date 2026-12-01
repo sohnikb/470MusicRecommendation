@@ -1,3 +1,5 @@
+This app is intended to help users find new music based on a described mood or by regular searching for a song or artist.
+
 Setup:
 1. Cloning the repository
 git clone <repository-url>
@@ -17,3 +19,5 @@ rails server
 
 Open the application in your browser at:
 http://localhost:3000
+
+Deployed app: https://music-recommender-62b1b0904d2d.herokuapp.com/
